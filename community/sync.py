@@ -1,7 +1,7 @@
 """Chép danh sách và ảnh của trang caratula_generator về repo này, thu nhỏ sẵn cho R36S.
 
 Mỗi ảnh chỉ tải một lần (theo mã) và chỉ giữ một bản (theo sha256 của ảnh gốc). Nguồn gỡ ảnh nào
-thì ở đây gỡ theo. Kết quả (ghi vào thư mục đưa ở dòng lệnh, nhánh `community`): index.json, thumbs/<mã>.jpg, covers/<mã>.jpg, seen.json.
+thì ở đây gỡ theo. Kết quả (ghi vào thư mục đưa ở dòng lệnh, nhánh `community`): index.json, thumbs/<mã>.png, covers/<mã>.png, seen.json.
 """
 
 import hashlib
@@ -43,19 +43,18 @@ def fetch(picture_id):
 
 
 def render(data):
-    """(ảnh ô, ảnh bìa) dạng JPEG; chỗ trong suốt thành đen như máy vẫn làm."""
+    """(ảnh ô, ảnh bìa) dạng PNG 256 màu, giữ chỗ trong suốt (đa số là hộp nhìn nghiêng)."""
     from PIL import Image
 
     Image.MAX_IMAGE_PIXELS = 4096 * 4096
     with Image.open(io.BytesIO(data)) as source:
         picture = source.convert("RGBA")
-    flat = Image.alpha_composite(Image.new("RGBA", picture.size, (0, 0, 0, 255)), picture).convert("RGB")
     out = []
-    for size, quality in ((THUMB, 75), (COVER, 88)):
-        small = flat.copy()
+    for size in (THUMB, COVER):
+        small = picture.copy()
         small.thumbnail(size, Image.LANCZOS)
         saved = io.BytesIO()
-        small.save(saved, "JPEG", quality=quality, optimize=True)
+        small.quantize(256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.FLOYDSTEINBERG).save(saved, "PNG", optimize=True)
         out.append(saved.getvalue())
     return tuple(out)
 
@@ -103,7 +102,7 @@ def sync(root, items, fetch=fetch, render=render, cap=CAP):
     for picture_id in kept:
         known = seen[picture_id]
         for at, folder in enumerate(("thumbs", "covers")):
-            path = root / folder / f"{picture_id}.jpg"
+            path = root / folder / f"{picture_id}.png"
             if path.exists():
                 continue
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -116,11 +115,11 @@ def sync(root, items, fetch=fetch, render=render, cap=CAP):
                 made = pictures[known["sha"]] = render(data)
             path.write_bytes(made[at])
     for folder in ("thumbs", "covers"):
-        for path in (root / folder).glob("*.jpg"):
-            if path.stem not in kept:
+        for path in (root / folder).glob("*"):
+            if path.suffix != ".png" or path.stem not in kept:
                 path.unlink()
     index = [{"id": i, "title": seen[i]["title"], "author": seen[i]["author"]} for i in kept
-             if (root / "covers" / f"{i}.jpg").exists()]
+             if (root / "covers" / f"{i}.png").exists()]
     (root / "index.json").write_text(json.dumps({"items": index}, ensure_ascii=False, separators=(",", ":")) + "\n")
     seen_file.write_text(json.dumps(seen, ensure_ascii=False, sort_keys=False, indent=1) + "\n")
     print(f"{len(index)} ảnh, {len(seen) - len(kept)} bản trùng")
