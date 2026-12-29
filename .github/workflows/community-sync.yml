@@ -1,0 +1,31 @@
+name: community-sync
+on:
+  schedule:
+    - cron: '17 2 * * *'   # mỗi ngày
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: community-sync
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: community
+          path: data
+      - run: pip install --quiet pillow==11.3.0
+      - run: python3 community/test_sync.py
+      - run: python3 community/sync.py data
+      - name: Lưu thay đổi
+        working-directory: data
+        run: |
+          git add -A -- .
+          git diff --cached --quiet && exit 0
+          git -c user.name=matteros-r36s -c user.email=matteros-r36s@users.noreply.github.com commit -qm "Đồng bộ $(date -u +%F)"
+          git push -q
